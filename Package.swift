@@ -1,4 +1,4 @@
-// swift-tools-version: 5.8
+// swift-tools-version: 6.2
 // The swift-tools-version declares the minimum version of Swift required to build this package.
 
 import PackageDescription
@@ -18,9 +18,15 @@ let package = Package(
     targets: [
         .target(
             name: "AppFoundations",
-            dependencies: []),
+            dependencies: [],
+            swiftSettings: [
+                // Library evolution, so frameworks that build with it (BUILD_LIBRARY_FOR_DISTRIBUTION) can import this
+                // without a warning. SwiftPM accepts unsafe flags in a dependency required by version from tools 6.2.
+                .unsafeFlags(["-enable-library-evolution"]),
+            ]),
         .testTarget(
             name: "AppFoundationsTests",
             dependencies: ["AppFoundations"]),
-    ]
+    ],
+    swiftLanguageModes: [.v5]
 )
