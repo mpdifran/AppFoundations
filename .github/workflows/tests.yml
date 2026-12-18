@@ -7,8 +7,9 @@ on:
 
 jobs:
   test:
-    # GitHub-hosted: AppFoundations is public, where these runners cost no minutes. No pull_request trigger.
-    runs-on: macos-latest
+    # GitHub-hosted Linux (hosted macOS was short of capacity): AppFoundations is public, where these runners cost no
+    # minutes, and its tests pass on Linux. No pull_request trigger.
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
