@@ -1,0 +1,76 @@
+name: Tag a release
+
+# Tags a commit on main as a release, so apps can require it by version. Run it from anywhere,
+# including a cloud Claude Code session, which can't push tags itself:
+#
+#   gh api -X POST repos/mpdifran/AppFoundations/actions/workflows/tag-release.yml/dispatches \
+#     -f ref=main -f "inputs[version]=0.1.7" -f "inputs[commit]=<sha>"
+#
+# It tags only a commit that is on main and whose Tests run passed, with a version above every
+# existing release, and never moves a tag that exists.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release version, MAJOR.MINOR.PATCH (no "v")
+        required: true
+      commit:
+        description: The commit on main to tag (full or short SHA); main's head if empty
+        required: false
+        default: ''
+
+concurrency:
+  group: tag-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  tag:
+    # GitHub-hosted: AppFoundations is public, where these runners cost no minutes. Copied from AirPeer's.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; echo "❌ $1" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "\"$VERSION\" is not MAJOR.MINOR.PATCH"
+
+          git fetch --quiet --tags origin main
+          SHA=$(git rev-parse --verify --quiet "${COMMIT:-origin/main}^{commit}") || fail "no commit \"$COMMIT\""
+          git merge-base --is-ancestor "$SHA" origin/main || fail "$SHA is not on main"
+
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" > /dev/null; then
+            fail "$VERSION is already a tag; tags are never moved"
+          fi
+          LATEST=$(git tag --list '[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)
+          if [ -n "$LATEST" ] && [ "$(printf '%s\n%s\n' "$LATEST" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]; then
+            fail "$VERSION is not above the latest release, $LATEST"
+          fi
+
+          PASSED=$(gh api "repos/$REPO/actions/workflows/tests.yml/runs?head_sha=$SHA&status=success&per_page=1" --jq '.total_count')
+          [ "$PASSED" -gt 0 ] || fail "no passing Tests run for $SHA; run the tests on it first"
+
+          git tag "$VERSION" "$SHA"
+          git push origin "refs/tags/$VERSION"
+          {
+            echo "✅ Tagged \`$SHA\` as **$VERSION** (previous release: ${LATEST:-none})"
+            echo
+            git log --format='- %h %s' "${LATEST:+$LATEST..}$SHA" | head -50
+          } >> "$GITHUB_STEP_SUMMARY"
